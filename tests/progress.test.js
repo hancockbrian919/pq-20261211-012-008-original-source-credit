@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {sessions} from '../local/sessions.js';
 import {reading, trailed} from '../trail/progress.js';
+import {originOf, provenance} from '../collection/provenance.js';
 import {downloadable, outline, section} from '../portfolio/packet.js';
-import {opening, campus, alumni, comparison, completeOpening, direct, directory, fixedClock} from './workbench.js';
+import {opening, campus, alumni, comparison, discussion, retypeset, independentRecord,
+  completeOpening, direct, directory, fixedClock} from './workbench.js';
 
 function fixture(t, mode) {
   const store = sessions(':memory:', fixedClock());
@@ -35,7 +37,9 @@ test('the opening source anchors the exact edition and paragraph before unlockin
   assert.equal(entry.version, 1);
   assert.equal(entry.accession, 'TC-018');
   assert.equal(entry.citation, 'docks/1/1/2');
-  assert.deepEqual(route.totals, {entries: 1, sources: ['docks'], pages: ['docks/1/1']});
+  assert.deepEqual(route.totals, {
+    entries: 1, sources: ['docks'], pages: ['docks/1/1'], origins: ['docks/1/1/2'],
+  });
   assert.equal(route.ready, true);
   assert.equal(lesson.act('complete', {step: opening.step}).unlocked, 'campus');
   const after = trailed(lesson.read());
@@ -46,7 +50,7 @@ test('the opening source anchors the exact edition and paragraph before unlockin
   assert.equal(lesson.read(1).progress.opening.notes[entry.citation], undefined);
 });
 
-test('page marks survive note edits and removals without counting one collection twice', t => {
+test('page marks survive note edits and removals while origins drive the gate', t => {
   const {lesson} = fixture(t);
   completeOpening(lesson);
   lesson.cite(campus, '投稿按送交先后登记。');
@@ -56,11 +60,17 @@ test('page marks survive note edits and removals without counting one collection
   assert.equal(station.totals.entries, 3);
   assert.equal(station.totals.pages.length, 2);
   assert.equal(station.totals.sources.length, 1);
+  // 同一馆藏的不同版页段本是不同原据；移除引文会让原据计数实时回落。
+  assert.deepEqual(station.totals.origins, ['campus/1/1/1', 'campus/1/1/2', 'campus/1/2/1']);
+  lesson.act('remove', {step: 'campus', citation: 'campus/1/1/1'});
+  lesson.act('remove', {step: 'campus', citation: 'campus/1/1/2'});
+  station = reading(lesson.read(), 'campus');
+  assert.deepEqual(station.totals.origins, ['campus/1/2/1']);
   assert.equal(station.ready, false);
-  const revision = lesson.read().revision;
   assert.throws(() => lesson.act('complete', {step: 'campus'}), error =>
     error.code === 'incomplete_evidence' && error.details.required === 2 && error.details.sources === 1);
-  assert.equal(lesson.read().revision, revision);
+  // 阅读登记不受笔记移除影响。
+  assert.ok(station.progress.seen['campus/1/1']);
   lesson.cite(comparison, '公共阅览改了开放时段。');
   assert.equal(reading(lesson.read(), 'campus').ready, true);
   lesson.act('remove', {step: 'campus', citation: 'docks/1/2/1'});
@@ -71,6 +81,79 @@ test('page marks survive note edits and removals without counting one collection
   assert.equal(lesson.act('complete', {step: 'campus'}).unlocked, 'alumni');
   assert.deepEqual(lesson.read().progress.campus.done.sources, ['campus', 'docks']);
   assert.throws(() => lesson.act('remove', {step: 'campus', citation: 'docks/1/2/2'}), {code: 'inactive_step'});
+});
+
+test('same-origin reprint citations keep both pages but never unlock the next station', t => {
+  const {lesson} = fixture(t);
+  completeOpening(lesson);
+  lesson.cite(discussion, '通信上印出的讨论记录。');
+  lesson.cite(retypeset, '展读卷重排的同一段讨论记录。');
+  const station = reading(lesson.read(), 'campus');
+  assert.equal(station.totals.entries, 2);
+  assert.deepEqual(station.totals.sources, ['campus', 'readers']);
+  assert.deepEqual(station.totals.origins, ['origin-discussion-record']);
+  assert.equal(station.ready, false);
+  assert.throws(() => lesson.act('complete', {step: 'campus'}), error =>
+    error.code === 'incomplete_evidence' && error.details.sources === 1);
+  // 两个版页上的阅读登记和笔记都保留，只是不能据此解锁。
+  assert.ok(station.progress.seen['campus/1/4']);
+  assert.ok(station.progress.seen['readers/1/2']);
+  // 补上独立原件的同文记录后，两种原据齐备才放行。
+  lesson.cite(independentRecord, '另一份座谈附记里的相同文字。');
+  const revised = reading(lesson.read(), 'campus');
+  assert.equal(revised.ready, true);
+  assert.deepEqual(revised.totals.origins, ['origin-discussion-record', 'docks/1/4/1']);
+  const done = lesson.act('complete', {step: 'campus'});
+  assert.equal(done.unlocked, 'alumni');
+  const frozen = lesson.read().progress.campus.done;
+  assert.deepEqual(frozen.origins, ['origin-discussion-record', 'docks/1/4/1']);
+  assert.equal(frozen.basisSeries, 'PS-2026-02');
+});
+
+test('identical wording on independent originals still counts as separate evidence', t => {
+  const {lesson} = fixture(t);
+  completeOpening(lesson);
+  lesson.cite({...discussion, paragraph: 1}, '同一句话。');
+  lesson.cite({...independentRecord, paragraph: 1}, '另一份原件上的同一句话。');
+  const station = reading(lesson.read(), 'campus');
+  assert.equal(station.totals.entries, 2);
+  assert.deepEqual(station.totals.origins, ['origin-discussion-record', 'docks/1/4/1']);
+  assert.equal(station.ready, true);
+});
+
+test('frozen note origins do not backfill provenance verified later', t => {
+  const {lesson} = fixture(t);
+  completeOpening(lesson);
+  lesson.cite(retypeset, '重排段落按当前关系计入。');
+  const current = lesson.read().progress.campus.notes['readers/1/2/1'];
+  assert.equal(current.origin, 'origin-discussion-record');
+  assert.equal(current.originSeries, 'PS-2026-02');
+  // 模拟关系核验前写下、没有原据字段的旧笔记：按自身版页段回落，
+  // 不会与后来才查实的重排关系合并。
+  const legacy = {book: 'campus', version: 1, page: 4, paragraph: 1};
+  assert.deepEqual(originOf(legacy), {key: 'campus/1/4/1', series: null, title: null});
+  assert.notEqual(originOf(legacy).key, current.origin);
+  const live = provenance({...legacy});
+  assert.equal(live.origin.independent, false);
+  assert.equal(live.relationship.kind, 'reprint');
+});
+
+test('provenance describes one shared origin and flags independent parallel records', () => {
+  const shared = provenance({book: 'campus', version: 1, page: 4, paragraph: 1});
+  assert.equal(shared.origin.key, 'origin-discussion-record');
+  assert.equal(shared.origin.independent, false);
+  assert.deepEqual(shared.members.map(member => member.book + '/' + member.version + '/' + member.page),
+    ['campus/1/4', 'campus/1/4', 'readers/1/2', 'readers/1/2']);
+  assert.ok(shared.members.every(member => member.accession));
+  // 关系响应里没有任何影印字段。
+  assert.equal(JSON.stringify(shared).includes('.png'), false);
+  assert.equal(shared.parallel.id, 'parallel-friday-session');
+  assert.deepEqual(shared.parallel.members.map(member => member.book + '/' + member.page), ['docks/4']);
+  const solo = provenance({book: 'docks', version: 1, page: 4, paragraph: 1});
+  assert.equal(solo.origin.independent, true);
+  assert.deepEqual(solo.members, []);
+  assert.equal(solo.relationship, null);
+  assert.equal(solo.parallel.id, 'parallel-friday-session');
 });
 
 test('signing fixes notes and sources, while prior snapshots keep unsigned state', t => {

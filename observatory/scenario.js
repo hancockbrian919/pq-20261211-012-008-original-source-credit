@@ -54,13 +54,31 @@ async function finishStation(page, id) {
     document.querySelector('[data-progress="' + step + '"]')?.textContent === '已完成', id);
 }
 
+function countType(monitor, type) {
+  return monitor.snapshot().filter(row => row.type === type).length;
+}
+
+async function openProvenance(page, monitor, citation) {
+  const facsimilesBefore = countType(monitor, 'facsimile');
+  const relation = page.waitForResponse(item => item.url().includes('/api/provenance/'));
+  await page.locator('[data-provenance="' + citation + '"]').click();
+  const reply = await relation;
+  assert.equal(reply.status(), 200);
+  const body = await reply.json();
+  assert.equal(JSON.stringify(body).includes('.png'), false);
+  await tag(page, 'origin-verdict').waitFor({state: 'visible'});
+  // 关系先呈现：此时除既有影印外，不得为成员版页新取任何影印。
+  assert.equal(countType(monitor, 'facsimile'), facsimilesBefore);
+  return body;
+}
+
 function normalizePacket(outline, sections) {
   return {
     caption: outline.caption, seat: outline.mode, revision: outline.from,
     stations: sections.map(unit => ({
-      id: unit.id, sources: unit.sources,
-      notes: unit.notes.map(({accession, page, version, paragraph, quote, explanation}) =>
-        ({accession, page, version, paragraph, quote, explanation})),
+      id: unit.id, sources: unit.sources, origins: unit.origins, basisSeries: unit.basisSeries,
+      notes: unit.notes.map(({accession, page, version, paragraph, quote, explanation, origin}) =>
+        ({accession, page, version, paragraph, quote, explanation, origin})),
     })),
   };
 }
@@ -105,10 +123,39 @@ export async function trailScenario(page, monitor, origin) {
   assert.equal(forbidden, 403);
   results.remoteRestricted = forbidden;
   await evidence(page, 'campus/1/2', 1, '午后交流侧重分享同学读到的材料。');
+  // 同一馆藏的不同版页段是不同原据：一条引文尚不足两种原据，完成按钮保持关闭。
   assert.equal(await tag(page, 'complete').isDisabled(), true);
   await evidence(page, 'campus/1/1', 2, '校园投稿有独立的登记次序。');
-  assert.equal(await tag(page, 'complete').isDisabled(), true);
-  results.singleVolumeInsufficient = true;
+  assert.equal(await tag(page, 'complete').isDisabled(), false);
+  results.distinctPagesAreDistinctOrigins = true;
+
+  monitor.stage('provenance');
+  // 同一原据的重排页：两个版页上的阅读与笔记都保留，但原据只计一种。
+  await evidence(page, 'campus/1/4', 1, '通信刊出的读书讨论记录。');
+  await evidence(page, 'readers/1/2', 1, '展读卷重排的同一段讨论记录。');
+  const blocked = await page.evaluate(async () => (await fetch('/api/step/campus')).json());
+  assert.deepEqual(blocked.totals.origins, ['campus/1/2/1', 'campus/1/1/2', 'origin-discussion-record']);
+  const sameOrigin = await openProvenance(page, monitor, 'campus/1/4/1');
+  assert.equal(sameOrigin.origin.independent, false);
+  assert.equal(sameOrigin.members.length, 4);
+  const memberButton = page.locator('[data-provenance-page="readers/1/2"]').first();
+  const memberFacsimile = page.waitForResponse(item => item.url().endsWith('/api/leaf/readers/1/2.png'));
+  await memberButton.click();
+  await memberFacsimile;
+  await page.waitForFunction(() => document.querySelector('[data-leaf] img')?.naturalWidth === 176);
+  // 独立原件上的同文记录：原据不同，仍可独立取证。
+  await evidence(page, 'docks/1/4', 1, '座谈附记独立记下同一句话。');
+  const independent = await openProvenance(page, monitor, 'docks/1/4/1');
+  assert.equal(independent.origin.independent, true);
+  assert.equal(independent.parallel.id, 'parallel-friday-session');
+  results.provenance = {
+    sharedOrigin: sameOrigin.origin.key,
+    members: sameOrigin.members.length,
+    independentOrigin: independent.origin.key,
+    parallel: independent.parallel.id,
+  };
+
+  monitor.stage('comparison');
   await evidence(page, 'docks/1/2', 1, '公共阅览室用晚间时段补充服务。');
   await finishStation(page, 'campus');
 

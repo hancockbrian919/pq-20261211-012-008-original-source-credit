@@ -23,12 +23,24 @@ export function citation(note) {
   return note.accession + ' · 第' + note.version + '版 · ' + note.page + '页 ' + note.paragraph + '段';
 }
 
+export function originBadge(note) {
+  const label = note.origin
+    ? (note.originTitle ? '原据 · ' + note.originTitle : '独立原据')
+    : '按当版页段独立计';
+  return element('p', {
+    class: 'citation origin-badge',
+    'data-origin': note.origin ?? 'legacy',
+    'data-origin-series': note.originSeries ?? '',
+  }, label + (note.originSeries ? ' · ' + note.originSeries : ''));
+}
+
 export function renderedNotes(notes, actions) {
   const list = element('ul', {class: 'notes'});
   for (const note of notes) {
     const item = element('li', {},
       element('p', {class: 'citation'}, citation(note)),
       element('blockquote', {}, note.quote),
+      originBadge(note),
       element('p', {}, note.explanation));
     if (actions) item.append(actions(note));
     list.append(item);

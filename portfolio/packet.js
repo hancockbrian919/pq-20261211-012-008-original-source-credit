@@ -9,6 +9,7 @@ export function build(state, input, at) {
   const sections = order.map(id => {
     const data = state.progress[id];
     return {id, title: stops[id].title, finishedAt: data.done.at, sources: data.done.sources,
+      origins: data.done.origins, basisSeries: data.done.basisSeries,
       notes: Object.values(data.notes)};
   });
   state.portfolio = structuredClone({
@@ -21,6 +22,7 @@ export function outline(value) {
   const {id, caption, from, at, mode} = value;
   return {id, caption, from, at, mode, stations: value.sections.map(section => ({
     id: section.id, title: section.title, sources: section.sources,
+    origins: section.origins, basisSeries: section.basisSeries,
     notes: section.notes.length, finishedAt: section.finishedAt,
   }))};
 }
@@ -36,11 +38,19 @@ export function downloadable(data) {
     data.caption, data.id + ' · 工作版 ' + data.from, data.mode, '生成时间 ' + data.at,
   ];
   for (const unit of data.sections) {
-    lines.push('', unit.title, '完成时间 ' + unit.finishedAt);
+    lines.push('', unit.title, '完成时间 ' + unit.finishedAt,
+      '计入原据 ' + unit.origins.length + ' 种' + (unit.basisSeries ? ' · 核验系列 ' + unit.basisSeries : ''));
     for (const entry of unit.notes) {
       lines.push(entry.accession + ' · 第' + entry.version + '版 第' + entry.page +
-        '页 第' + entry.paragraph + '段', entry.quote, '笔记 · ' + entry.explanation);
+        '页 第' + entry.paragraph + '段', entry.quote,
+      '原据 · ' + originLine(entry), '笔记 · ' + entry.explanation);
     }
   }
   return lines.join('\n') + '\n';
+}
+
+function originLine(entry) {
+  if (!entry.origin) return entry.book + '/' + entry.version + '/' + entry.page + '/' + entry.paragraph;
+  return (entry.originTitle ? entry.originTitle + '（' + entry.origin + '）' : entry.origin) +
+    (entry.originSeries ? ' · ' + entry.originSeries : '');
 }

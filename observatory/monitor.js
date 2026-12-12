@@ -2,6 +2,7 @@ const internalKinds = ['Document', 'Stylesheet', 'Script', 'Image', 'Fetch', 'XH
 
 export function resourceKind(path, type) {
   if (path.startsWith('/api/leaf/')) return path.endsWith('.png') ? 'facsimile' : 'transcript';
+  if (path.startsWith('/api/provenance/')) return 'provenance';
   if (path.startsWith('/api/portfolio')) return 'portfolio';
   if (path.startsWith('/api/')) return 'workspace';
   if (path.endsWith('.js') || type === 'Script') return 'javascript';
@@ -81,7 +82,11 @@ export async function instrument(context, page, origin, conditions) {
     return {requests: [...completed], openRequests: [...requests.values()], times, client};
   }
 
-  return {stage: name => { stage = name; }, capture};
+  return {
+    stage: name => { stage = name; },
+    snapshot: () => [...completed],
+    capture,
+  };
 }
 
 export function stageTotals(rows) {

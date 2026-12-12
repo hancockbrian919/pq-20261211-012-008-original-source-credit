@@ -41,6 +41,7 @@ test('browser report groups units with distinct transfer and timing semantics', 
     ['/trail.css', 'Stylesheet', 'stylesheet'],
     ['/api/leaf/docks/1/2', 'Fetch', 'transcript'],
     ['/api/leaf/docks/1/2.png', 'Image', 'facsimile'],
+    ['/api/provenance/campus/1/4/1', 'Fetch', 'provenance'],
     ['/api/portfolio.txt', 'Document', 'portfolio'],
     ['/api/act/complete', 'Fetch', 'workspace'],
   ];

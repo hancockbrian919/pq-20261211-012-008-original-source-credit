@@ -1,4 +1,4 @@
-import {button, citation, element} from './dom.js';
+import {button, citation, element, originBadge} from './dom.js';
 import {query} from './client.js';
 
 const labels = {same: '', removed: '当前版已移除', edited: '当前版已编辑'};
@@ -10,17 +10,21 @@ function stationNotes(data) {
     element('li', {},
       element('p', {class: 'citation'}, citation(note)),
       element('blockquote', {}, note.quote),
+      originBadge(note),
       element('p', {}, note.explanation),
       element('p', {class: 'citation'}, labels[note.change]))));
 }
 
 function stepButton(step, show) {
   const summary = step.read + ' 页已读 · ' + step.cited + ' 条引文 · ' + step.sources +
-    ' / ' + step.required + ' 种馆藏';
+    ' 种馆藏 · ' + step.origins + ' / ' + step.required + ' 种原据';
   return element('li', {},
     button(step.title, () => show(step.id), {class: 'secondary', 'data-history-step': step.id}),
     element('p', {}, summary),
-    element('p', {class: 'citation'}, step.changed ? step.changed + ' 条笔记有变动' : ''));
+    element('p', {class: 'citation'}, [
+      step.changed ? step.changed + ' 条笔记有变动' : '',
+      step.basisSeries ? '计入依据 ' + step.basisSeries : '',
+    ].filter(Boolean).join(' · ')));
 }
 
 export async function history(host, revision, signal) {

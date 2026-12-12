@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {catalogPage, readingPage, allowed} from '../collection/access.js';
 import {locator} from '../collection/books.js';
+import {provenance} from '../collection/provenance.js';
 import {facsimile} from '../collection/facsimile.js';
 import {requireThat} from '../trail/requirements.js';
 import {reading, activeStop, trailed} from '../trail/progress.js';
@@ -49,6 +50,17 @@ export function browse(request, response, url, state, send, json) {
     const leaf = findPage(state.mode, page[1], page[2], page[3]);
     if (page[4]) return bytes(leaf, request, response, send);
     return json(response, 200, readingPage(leaf.book, leaf.version, leaf.page, state.mode));
+  }
+  const origin = pathname.match(/^\/api\/provenance\/([a-z]+)\/(\d+)\/(\d+)\/(\d+)$/u);
+  if (origin) {
+    // 先只返回原据关系与可选版页，不返回任何影印；影印要等读者选定具体版页。
+    const leaf = findPage(state.mode, origin[1], origin[2], origin[3]);
+    const paragraph = Number(origin[4]);
+    requireThat(paragraph >= 1 && paragraph <= leaf.paragraphs.length,
+      'invalid_number', '段落超出范围', 404);
+    return json(response, 200, provenance({
+      book: leaf.book, version: leaf.version, page: leaf.page, paragraph,
+    }));
   }
   const privatePacket = pathname.match(/^\/api\/portfolio(\/([a-z]+)|\.txt)?$/u);
   requireThat(privatePacket, 'missing', '查询入口不存在', 404);

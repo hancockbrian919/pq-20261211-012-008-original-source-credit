@@ -20,8 +20,10 @@ export function historicalSummary(state, latest) {
         current.notes[note.citation]?.explanation !== note.explanation);
       return {
         id, title: stops[id].title, read: Object.keys(station.seen).length,
-        cited: totals.entries, sources: totals.sources.length, required: stops[id].required,
+        cited: totals.entries, sources: totals.sources.length, origins: totals.origins.length,
+        required: stops[id].required,
         done: Boolean(station.done), changed: changed.length,
+        basisSeries: station.done?.basisSeries ?? null,
       };
     }),
   };
@@ -34,8 +36,7 @@ export function historicalStation(state, latest, id) {
   const notes = Object.values(station.notes).map(note => {
     const now = current.notes[note.citation];
     return {...note, change: !now ? 'removed' : now.explanation === note.explanation ? 'same' : 'edited'};
-  });
-  return {
+  });  return {
     revision: state.revision, latest: latest.revision, id, title: stops[id].title,
     opened: Boolean(station.done) || activeStop(state) === id,
     notes,

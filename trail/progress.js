@@ -39,16 +39,25 @@ export function reading(state, id) {
   });
   const totals = evidence(progress);
   return {...activity, volumes, progress, totals,
-    ready: !progress.done && totals.sources.length >= activity.required};
+    ready: !progress.done && totals.origins.length >= activity.required};
 }
 
 function complete(state, activity, _, at) {
   const step = state.progress[activity.id];
   const actual = evidence(step);
-  requireThat(actual.sources.length >= activity.required, 'incomplete_evidence',
-    '仍需要来自不同馆藏的引用', 409, {required: activity.required, sources: actual.sources.length});
-  step.done = {at, total: actual.entries, sources: actual.sources};
+  requireThat(actual.origins.length >= activity.required, 'incomplete_evidence',
+    '仍需要来自不同原据的引用，同一原据的重排页只计一种', 409,
+    {required: activity.required, sources: actual.origins.length});
+  // 计入依据随完成动作冻结：来源馆藏保留展示，原据与核验系列决定对读资格。
+  step.done = {at, total: actual.entries, sources: actual.sources,
+    origins: actual.origins, basisSeries: basisSeriesOf(step)};
   return {step: activity.id, unlocked: activeStop(state)};
+}
+
+function basisSeriesOf(step) {
+  const marked = Object.values(step.notes).map(note => note.originSeries).filter(Boolean);
+  // 同一工作版内的笔记按同一核验系列写入；若混入核验前的旧笔记则不声称单一依据。
+  return marked.length && marked.every(series => series === marked[0]) ? marked[0] : null;
 }
 
 const transitions = {mark, note: record, remove, complete};

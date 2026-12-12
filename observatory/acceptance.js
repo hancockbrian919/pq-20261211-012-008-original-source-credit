@@ -55,6 +55,14 @@ function verifyStages(scenario, variant, manifest) {
     assert.ok(chain, prefix + ' 应有独立入口');
     assert.ok(final.requests.find(row => row.path === '/' + chain.path && row.stage === stage), stage);
   }
+  // 从对读站打开一条引文的来源关系，新增 JavaScript 传输不得超过 11,000 字节。
+  const provenanceJs = final.requests
+    .filter(row => row.stage === 'provenance' && row.type === 'javascript')
+    .reduce((total, row) => total + row.wireBytes, 0);
+  assert.ok(provenanceJs <= 11000, 'provenance javascript budget');
+  const provenanceCalls = final.requests.filter(row => row.type === 'provenance');
+  assert.ok(provenanceCalls.length >= 2);
+  assert.ok(provenanceCalls.every(row => row.status === 200));
   return {
     initial: stageTotals(initial.requests).initial,
     stages: stageTotals(final.requests),

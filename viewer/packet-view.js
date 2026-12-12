@@ -43,7 +43,9 @@ async function outline(host, actions) {
     element('h2', {'data-caption': true}, data.caption),
     element('p', {}, data.mode + ' · 工作版 ' + data.from),
     element('div', {class: 'actions'}, ...data.stations.map(station =>
-      button(station.title, () => showStation(station), {class: 'secondary', 'data-section': station.id}))),
+      button(station.title + '（' + (station.origins?.length ?? station.sources.length) + ' 种原据）',
+        () => showStation(station), {class: 'secondary', 'data-section': station.id}))),
+    element('p', {class: 'citation'}, '各站按签发时核验的原据关系计入；点入车站可沿每条引文找回版页与重排出处。'),
     selected,
     element('div', {class: 'actions'}, element('a', {class: 'download', href: '/api/portfolio.txt'}, '下载完成册'))));
 }

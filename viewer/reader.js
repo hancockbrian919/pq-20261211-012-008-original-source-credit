@@ -1,6 +1,60 @@
 import {button, element, renderedNotes} from './dom.js';
 import {leafPath, query} from './client.js';
 
+function provenancePath(ref) {
+  return 'provenance/' + ref.book + '/' + ref.version + '/' + ref.page + '/' + ref.paragraph;
+}
+
+function memberLabel(member) {
+  return (member.accession ?? member.book) + ' · 第' + member.version + '版 第' + member.page +
+    '页 第' + member.paragraph + '段' + (member.role ? '（' + member.role + '）' : '');
+}
+
+// 来源关系面板：先呈现原据关系，只有选择某个实际版页时才取该页原文与影印。
+async function openProvenance(host, note, actions, openLeaf) {
+  const panel = element('div', {class: 'provenance packet', 'aria-live': 'polite'},
+    element('h3', {}, '引文来源关系'), element('p', {}, '正在核对原据…'));
+  host.replaceChildren(panel);
+  try {
+    const data = await query(provenancePath(note), {signal: actions.signal});
+    if (actions.signal.aborted) return;
+    const verdict = data.origin.independent
+      ? element('p', {'data-origin-verdict': 'independent', class: 'citation'},
+        '该引文自成独立原据，可独立取证。')
+      : element('p', {'data-origin-verdict': 'reprint', class: 'citation'},
+        '该引文与下列版页同属一个原据（' + data.relationship.verifiedAt + ' 核验，' +
+        data.relationship.series + '），对读只计一种独立取证。');
+    const members = data.members.length
+      ? element('ul', {class: 'provenance-members'}, ...data.members.map(member =>
+          element('li', {}, button(
+            (member.current ? '当前版页 · ' : '查看版页 · ') + memberLabel(member),
+            () => openLeaf({book: member.book, version: member.version, page: member.page}),
+            {class: 'secondary', 'data-provenance-page': member.book + '/' + member.version + '/' + member.page}))))
+      : element('p', {class: 'citation'}, '没有已核验的重排版页。');
+    const parallel = data.parallel
+      ? element('section', {}, element('h3', {}, '近似但独立的记录'),
+          element('p', {class: 'citation', 'data-parallel': data.parallel.id}, data.parallel.note),
+          element('ul', {class: 'provenance-members'}, ...data.parallel.members.map(member =>
+            element('li', {}, button('查看版页 · ' + memberLabel(member),
+              () => openLeaf({book: member.book, version: member.version, page: member.page}),
+              {class: 'secondary', 'data-provenance-page': member.book + '/' + member.version + '/' + member.page})))))
+      : null;
+    panel.replaceChildren(
+      element('h3', {}, '引文来源关系'),
+      element('p', {class: 'citation'}, memberLabel(data)),
+      verdict,
+      data.relationship ? element('p', {}, data.relationship.note) : null,
+      element('h3', {}, data.origin.independent ? '原据版页' : '同一原据的版页'),
+      members,
+      parallel,
+      element('div', {class: 'actions'}, button('收起来源关系', () => host.replaceChildren(),
+        {class: 'secondary', 'data-provenance-close': true})));
+  } catch (error) {
+    if (actions.signal.aborted) return;
+    panel.replaceChildren(element('p', {class: 'error'}, error.message));
+  }
+}
+
 function selectedReference(book, leaf) {
   return {book: book.id, version: book.version, page: leaf.number};
 }
@@ -40,8 +94,9 @@ export function reader(host, initial, actions) {
   const toolbar = element('div', {class: 'actions'});
   const editorHost = element('div');
   const existing = element('div');
+  const provenanceHost = element('div');
   const end = element('div', {class: 'actions'});
-  content.append(page, toolbar, editorHost, existing);
+  content.append(page, toolbar, editorHost, existing, provenanceHost);
   host.replaceChildren(element('h2', {}, initial.title), element('p', {}, initial.instructions),
     element('div', {class: 'workspace-grid'}, index, content), end);
 
@@ -90,6 +145,7 @@ export function reader(host, initial, actions) {
     current = ref;
     documentPage = null;
     closeEditor();
+    provenanceHost.replaceChildren();
     page.textContent = '正在读取原页…';
     updateMenus();
     refreshToolbar(toolbar, step, null, openEditor, actions);
@@ -112,12 +168,22 @@ export function reader(host, initial, actions) {
   function redraw() {
     refreshToolbar(toolbar, step, documentPage, () => actions.guard(openEditor), actions);
     const notes = Object.values(step.progress.notes);
-    existing.replaceChildren(element('h3', {}, '本站笔记'),
-      notes.length ? renderedNotes(notes, step.progress.done ? null : note =>
+    const originCount = step.totals.origins.length;
+    existing.replaceChildren(
+      element('h3', {}, '本站笔记'),
+      element('p', {class: 'citation', 'data-origin-count': originCount},
+        '独立原据 ' + originCount + ' / ' + step.required + ' 种（同一原据的重排页只计一种）'),
+      notes.length ? renderedNotes(notes, note =>
         element('div', {class: 'actions'},
-          button('编辑这条', () => actions.guard(() => open(note, note), actions.signal), {class: 'secondary'}),
-          button('移除这条', () => actions.submit('remove', {step: step.id, citation: note.citation}),
-            {class: 'secondary'}))) : element('p', {}, '还没有引文。'));
+          ...(step.progress.done ? [] : [
+            button('编辑这条', () => actions.guard(() => open(note, note), actions.signal), {class: 'secondary'}),
+            button('移除这条', () => actions.submit('remove', {step: step.id, citation: note.citation}),
+              {class: 'secondary'}),
+          ]),
+          button('来源关系', () => actions.guard(() =>
+            openProvenance(provenanceHost, note, actions, ref => open(ref))),
+            {class: 'secondary', 'data-provenance': note.citation})))
+        : element('p', {}, '还没有引文。'));
     end.replaceChildren(step.progress.done
       ? element('p', {'data-completed': true}, '本站已完成。')
       : button('完成本站', () => actions.submit('complete', {step: step.id}),

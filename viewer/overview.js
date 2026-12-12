@@ -10,8 +10,9 @@ export function overview(host, seat, state, handlers) {
     return;
   }
   const stops = state.steps.map(step => {
+    const originCount = step.evidence.origins?.length ?? step.evidence.sources.length;
     const description = step.done ? '已完成' : step.available
-      ? '已引用 ' + step.evidence.sources.length + ' / ' + step.required + ' 种馆藏'
+      ? '已取证 ' + originCount + ' / ' + step.required + ' 种原据'
       : '前一站完成后开放';
     return element('li', {class: 'card'},
       element('p', {}, step.theme),

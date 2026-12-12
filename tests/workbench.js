@@ -15,6 +15,9 @@ export const opening = {step: 'opening', book: 'docks', version: 1, page: 1};
 export const campus = {step: 'campus', book: 'campus', version: 1, page: 1};
 export const comparison = {step: 'campus', book: 'docks', version: 1, page: 2};
 export const alumni = {step: 'alumni', book: 'alumni', version: 1, page: 1};
+export const discussion = {step: 'campus', book: 'campus', version: 1, page: 4};
+export const retypeset = {step: 'campus', book: 'readers', version: 1, page: 2};
+export const independentRecord = {step: 'campus', book: 'docks', version: 1, page: 4};
 
 export function direct(store, mode = 'remote') {
   const id = store.open(mode);

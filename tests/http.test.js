@@ -2,7 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {opening, campus, comparison, alumni, directory, listening} from './workbench.js';
+import {opening, campus, comparison, alumni, discussion, retypeset,
+  directory, listening} from './workbench.js';
 
 test('public shell and route bootstrap include only data needed to choose a seat', async t => {
   const assets = await directory(t);
@@ -225,4 +226,73 @@ test('past work remains readable with the same initial authorization after going
   const oldLeaf = await desk.get('/api/leaf/campus/1/3.png?revision=0');
   assert.equal(oldLeaf.status, 200);
   assert.ok((await oldLeaf.arrayBuffer()).byteLength > 1000);
+});
+
+test('provenance answers relationships without facsimiles and still gates by origin', async t => {
+  const {origin, seat} = await listening(t, 'unused');
+  const desk = await seat('remote');
+  const unauthenticated = await fetch(origin + '/api/provenance/campus/1/4/1');
+  assert.equal(unauthenticated.status, 401);
+  await desk.act('mark', opening);
+  await desk.act('note', {...opening, paragraph: 1, explanation: '先完成第一站'});
+  await desk.act('complete', {step: 'opening'});
+  const relation = await desk.get('/api/provenance/campus/1/4/1').then(r => r.json());
+  assert.equal(relation.origin.independent, false);
+  assert.equal(relation.origin.key, 'origin-discussion-record');
+  assert.equal(relation.relationship.series, 'PS-2026-02');
+  assert.equal(relation.members.length, 4);
+  assert.equal(relation.members.find(m => m.current).book, 'campus');
+  assert.equal(relation.members.some(m => m.book === 'readers'), true);
+  assert.equal(JSON.stringify(relation).includes('.png'), false);
+  const retype = await desk.get('/api/provenance/readers/1/2/2').then(r => r.json());
+  assert.equal(retype.origin.key, relation.origin.key);
+  const solo = await desk.get('/api/provenance/docks/1/4/1').then(r => r.json());
+  assert.equal(solo.origin.independent, true);
+  assert.equal(solo.parallel.id, 'parallel-friday-session');
+  const badParagraph = await desk.get('/api/provenance/campus/1/4/9');
+  assert.equal(badParagraph.status, 404);
+  // 同原据两条引文不能解锁；补独立原件后才放行。
+  await desk.act('mark', discussion);
+  await desk.act('note', {...discussion, paragraph: 1, explanation: '通信版讨论记录'});
+  await desk.act('mark', retypeset);
+  await desk.act('note', {...retypeset, paragraph: 1, explanation: '展读卷重排记录'});
+  const blocked = await desk.act('complete', {step: 'campus'});
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.error, 'incomplete_evidence');
+  assert.equal(blocked.body.details.sources, 1);
+  await desk.act('mark', {...discussion, book: 'docks', page: 4});
+  await desk.act('note', {step: 'campus', book: 'docks', version: 1, page: 4,
+    paragraph: 1, explanation: '独立座谈附记的同文记录'});
+  const unlocked = await desk.act('complete', {step: 'campus'});
+  assert.equal(unlocked.status, 201);
+  const done = (await desk.get('/api/step/campus').then(r => r.json())).progress.done;
+  assert.deepEqual(done.origins, ['origin-discussion-record', 'docks/1/4/1']);
+  assert.equal(done.basisSeries, 'PS-2026-02');
+});
+
+test('issued packets carry the frozen origin basis for every citation', async t => {
+  const {seat} = await listening(t, 'unused');
+  const desk = await seat('remote');
+  for (const [step, refs] of [['opening', [opening]],
+    ['campus', [discussion, retypeset, comparison]], ['alumni', [alumni]]]) {
+    for (const ref of refs) {
+      await desk.act('mark', ref);
+      await desk.act('note', {...ref, paragraph: 1, explanation: '研学单 · ' + ref.book});
+    }
+    const reply = await desk.act('complete', {step});
+    assert.equal(reply.status, 201);
+  }
+  const receipt = await desk.act('issue', {caption: '原据对照完成册'});
+  assert.equal(receipt.status, 201);
+  const outline = await desk.get('/api/portfolio').then(r => r.json());
+  const campusStation = outline.stations.find(station => station.id === 'campus');
+  assert.equal(campusStation.basisSeries, 'PS-2026-02');
+  assert.deepEqual(campusStation.origins, ['origin-discussion-record', 'docks/1/2/1']);
+  const section = await desk.get('/api/portfolio/campus').then(r => r.json());
+  const retypeNote = section.notes.find(note => note.book === 'readers');
+  assert.equal(retypeNote.origin, 'origin-discussion-record');
+  assert.equal(retypeNote.originTitle, '周五读书讨论记录');
+  const text = await desk.get('/api/portfolio.txt').then(r => r.text());
+  assert.match(text, /计入原据 2 种 · 核验系列 PS-2026-02/u);
+  assert.match(text, /原据 · 周五读书讨论记录（origin-discussion-record）/u);
 });

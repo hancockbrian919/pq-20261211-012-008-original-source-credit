@@ -1,4 +1,5 @@
 import {readingPage} from '../collection/access.js';
+import {originIdentity, originOf} from '../collection/provenance.js';
 import {belongs} from '../trail/course.js';
 import {requireThat, text, integer} from '../trail/requirements.js';
 
@@ -36,9 +37,12 @@ export function record(state, activity, input, time) {
   const citation = key + '/' + paragraph;
   const previous = current.notes[citation];
   requireThat(previous?.explanation !== explanation, 'unchanged', '笔记内容未变化', 409);
+  const originRef = {...ref, paragraph};
+  const identity = originIdentity(originRef);
   current.notes[citation] = {
     ...ref, paragraph, citation, quote: found.paragraphs[paragraph - 1],
     accession: found.accession, title: found.title, explanation, updated: time,
+    origin: identity.key, originTitle: identity.title, originSeries: identity.series,
   };
   return {step: activity.id, citation};
 }
@@ -57,5 +61,8 @@ export function evidence(current) {
     entries: cited.length,
     sources: [...new Set(cited.map(item => item.book))],
     pages: [...new Set(cited.map(place))],
+    // 对读资格按不同原据计：同一原据的重排版页只计一种，
+    // 旧笔记按其自身版页段回落，避免把后来查实的关系倒填回旧工作版。
+    origins: [...new Set(cited.map(item => originOf(item).key))],
   };
 }
